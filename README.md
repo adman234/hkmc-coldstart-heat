@@ -1,35 +1,34 @@
 # HKMC Cold-start Heat
 
-A [NEMESIS](https://github.com/xwtk/hmg_nemesis) package for Hyundai / Kia / Genesis **Gen5W** head units that, **on every start, automatically turns on the heated steering wheel and/or heated seats when it's cold outside** — with an on-screen settings app to configure it.
+A [NEMESIS](https://github.com/xwtk/hmg_nemesis) package for Hyundai / Kia / Genesis **Gen5W** head units that **turns on the heated steering wheel and/or heated seats every time the car starts**, with an on-screen settings app to configure it.
 
-No more reaching for the seat and wheel buttons on a frosty morning. Start the car, and if the outside temperature is below your threshold, your chosen heaters come on by themselves.
+Pick what you want on, and it comes on at every start. The outside temperature is not checked.
 
-> This is a fork of [eclipseempire/hkmc-coldstart-heat](https://github.com/eclipseempire/hkmc-coldstart-heat) that gives the **steering wheel its own temperature threshold**, separate from the seats. Set it as high as 140 °F and the wheel comes on at every start, while the seats still follow the main threshold.
+> This is a fork of [eclipseempire/hkmc-coldstart-heat](https://github.com/eclipseempire/hkmc-coldstart-heat), which only turns the heaters on when it's cold outside. Use the original if you want a temperature threshold.
 
 > [!WARNING]
-> This is an unofficial community mod, not affiliated with or endorsed by Hyundai, Kia, Genesis, or HKMC. You run it at your own risk. It requires [NEMESIS](https://github.com/xwtk/hmg_nemesis) (root) to already be installed on your head unit. **Test everything while parked.** See [compatibility](#compatibility) — it is confirmed on one vehicle/firmware and may behave differently on others.
+> This is an unofficial community mod, not affiliated with or endorsed by Hyundai, Kia, Genesis, or HKMC. You run it at your own risk. It requires [NEMESIS](https://github.com/xwtk/hmg_nemesis) (root) to already be installed on your head unit. **Test everything while parked.** See [compatibility](#compatibility) — its service calls are confirmed on one vehicle/firmware and may behave differently on others.
 
 ## Features
 
-- **Automatic on cold start** — reads the outside-air temperature and turns on the configured heaters when it's below your threshold.
-- **Steering wheel + both front seats** — each independently configurable. Seats support **Low / Med / High**.
+- **Works on every start**, including when the head unit wakes from sleep instead of fully booting.
+- **Steering wheel + both front seats**, each set separately. Seats support **Low / Med / High**.
+- **Re-sends the commands** after a start (two more times, 20 seconds apart), because the car may ignore the first one right after a cold boot. If you turn a heater off during that time, it can come back on.
 - **On-screen settings app**, launched from the NEMESIS Manager:
   - Automation on/off
-  - Temperature threshold for the seats (°F, with the °C equivalent shown)
-  - **Steering wheel threshold** (0–140 °F; all the way up = every start)
-  - **Dashboard unit (°F / °C)** — so cars that display Celsius read the temperature correctly
   - Steering wheel on/off
-  - Driver seat: Off / Low / Med / High
-  - Passenger seat: Off / Low / Med / High
-  - **Test now** (apply immediately, ignoring temperature) and **All off**
-  - **Diagnostic logging** (off by default) — see [Diagnostics](#diagnostics)
+  - Seat mode: Heat or Cool (Cool does nothing until you add your car's ventilation codes, see [Configuration](#configuration-advanced))
+  - Driver seat: No action / Low / Med / High
+  - Passenger seat: No action / Low / Med / High
+  - **Test now** (apply immediately) and **All heaters OFF now**
+  - **Logging** (off by default) and **Copy logs to USB**, see [Logs](#logs)
 - **No app required to run** — the boot service reads plain config files; the app is just a friendly editor for them.
 
 ## Compatibility
 
 - **Head unit:** Android-based **Gen5W** (`S5W_M`) with [NEMESIS](https://github.com/xwtk/hmg_nemesis) installed.
-- **Confirmed on:** Hyundai Ioniq, US firmware `NEEV.USA.0000.V015.012.260507`.
-- **Elsewhere:** other Gen5W HKMC vehicles may work, but the service transaction codes and the seat-level enum were verified on the firmware above. On a different model/firmware the codes *should* be the same (they come from the shared `automotive` framework), but **verify while parked** before relying on it. If your vehicle has no heated seats, just leave the seat options Off.
+- **Service calls confirmed on:** Hyundai Ioniq, US firmware `NEEV.USA.0000.V015.012.260507`. The release notes list the always-on version as not yet tested on a car.
+- **Elsewhere:** other Gen5W HKMC vehicles may work, but the service transaction codes and the seat-level enum were verified on the firmware above. On a different model/firmware the codes *should* be the same (they come from the shared `automotive` framework), but **verify while parked** before relying on it. If your vehicle has no heated seats, just leave the seats on **No action**.
 
 ## Requirements
 
@@ -55,14 +54,12 @@ adb shell nemesis install /data/local/tmp/coldstart.heat.zip
 
 Open the NEMESIS Manager → **Packages** → **Cold-start Heat** → **Launch**.
 
-- Set the **temperature threshold** (the seat heaters come on when the outside temp is *below* this), toggle the **steering wheel**, and pick a level for each **seat**.
-- Set the **wheel threshold**: the wheel comes on when the outside temp is below it. Slide it all the way right (140 °F, shown as **every start**) to have the wheel heat on at every start, whatever the temperature. Until you save it once, the wheel follows the seat threshold, as before.
-- Set **My dashboard shows** to match your cluster's unit (**°F** or **°C**). This matters on cars whose firmware reports the outside temperature in the dash unit — if yours shows Celsius and this is left on °F, the heaters will fire on every start. The threshold itself is always entered in °F (the °C equivalent is shown next to it).
+- Turn the **steering wheel** on or off, and pick a level for each **seat**.
 - Tap **Save** to store your preferences.
-- Tap **Test now** to apply them immediately (ignores temperature) — good for confirming it works.
-- Tap **All off** to switch everything back off.
+- Tap **Test now** to apply them immediately, which is good for confirming it works.
+- Tap **All heaters OFF now** to switch everything back off.
 
-From then on, every time you start the car, the service checks the outside temperature and applies your settings automatically.
+From then on, your settings are applied every time you start the car. Saved changes take effect at the next start, without a reboot.
 
 ## Configuration (advanced)
 
@@ -70,43 +67,28 @@ Settings are one-value files under `/data/nemesis/state/coldstart.heat/`. The ap
 
 ```sh
 S=/data/nemesis/state/coldstart.heat
-nemesis root -c "echo 50 > $S/threshold_f"   # trigger below 50 F
-nemesis root -c "echo 1  > $S/wheel"         # steering wheel: 1 on / 0 off
-nemesis root -c "echo 135 > $S/wheel_threshold_f" # wheel below 135 F; 140+ = every start (absent = threshold_f)
-nemesis root -c "echo 3  > $S/seat_drv"      # driver seat:    0 off / 1 low / 2 med / 3 high
-nemesis root -c "echo 0  > $S/seat_pass"     # passenger seat: 0 off / 1 low / 2 med / 3 high
 nemesis root -c "echo 1  > $S/enabled"       # master on/off
-nemesis root -c "echo 1  > $S/ui_temp_is_c"  # set 1 if your DASH shows Celsius (0 = Fahrenheit)
-nemesis root -c "echo 1  > $S/diag"          # 1 = write a troubleshooting log (0 = off, default)
+nemesis root -c "echo 1  > $S/wheel"         # steering wheel: 1 on / 0 off
+nemesis root -c "echo 3  > $S/seat_drv"      # driver seat:    0 no action / 1 low / 2 med / 3 high
+nemesis root -c "echo 0  > $S/seat_pass"     # passenger seat: 0 no action / 1 low / 2 med / 3 high
+nemesis root -c "echo 0  > $S/seat_mode"     # 0 heat / 1 cool
+nemesis root -c "echo 2  > $S/wheel_retries" # extra sends after each start, wheel and seats (default 2)
+nemesis root -c "echo 20 > $S/retry_gap"     # seconds between sends (default 20)
+nemesis root -c "echo 1  > $S/logging"       # 1 = write a log (0 = off, default)
 ```
 
-### Celsius cars
+Cool mode uses the codes in `vent_enum_1`, `vent_enum_2` and `vent_enum_3` (low, med, high). They are not set by default because they haven't been verified on a car. Until you add them, Cool does nothing. See [EXTENDING.md](EXTENDING.md) for how to find them.
 
-The service prefers the raw temperature sensor (always Celsius, converted internally), so most cars need no change. But on some firmwares that reading isn't logged and the service falls back to the **dashboard** temperature, which is in whatever unit your cluster displays. If your dash is in **Celsius**, set `ui_temp_is_c=1` (or flip **My dashboard shows** to °C in the app) so a reading like `8` is understood as 8 °C (46 °F), not 8 °F. Left on Fahrenheit, a Celsius car reads every mild day as freezing and the heaters fire on every start.
+## Logs
 
-Logs: `nemesis log service coldstart.heat/apply`.
+If something doesn't come on when it should, turn **Logging** on in the app. The service then records each start it detects, the commands it sends and the car's replies in `/data/nemesis/state/coldstart.heat/run.log`.
 
-## Diagnostics
+To get the log:
 
-If the heaters ever fire when they shouldn't (or don't fire when they should), turn on diagnostic logging to see exactly what the service read and decided. It's **off by default** and adds no overhead when off.
+- **No computer needed:** insert a FAT32/exFAT USB stick and tap **Copy logs to USB (then clear)** in the app.
+- **ADB:** `adb shell nemesis root -c "cat /data/nemesis/state/coldstart.heat/run.log"`
 
-1. In the settings app, under **Diagnostics (advanced)**, set **Diagnostic logging: ON** and tap **Save**.
-2. Drive as normal. Each start appends a timestamped block to `/data/nemesis/state/coldstart.heat/diag.log` — the recent outside-temp readings (with timestamps), which source was used, and the fire/no-fire decision.
-3. Retrieve the log:
-   - **No computer needed:** insert a FAT32 USB stick, then either start the car (the log auto-copies to the stick as `coldstart-diag.log`) or tap **Copy diag log to USB** in the app.
-   - **ADB:** `adb shell nemesis root -c "cat /data/nemesis/state/coldstart.heat/diag.log"`
-
-A block looks like:
-
-```
-RUN wall=2026-11-01 07:14:03 uptime=22s
--- last 6 raw outTemperature lines (deg C, newest last) --
-   11-01 07:13:58.441 ... "outTemperature":8 ...
-USED ... -> 46F  (threshold 50F)
-outside 46F < 50F -> applying heaters
-```
-
-That tells you whether the service read a different (or stale) value than what the dashboard showed. Turn it back **off** when you're done.
+The service's own output is also available with `nemesis log service coldstart.heat/apply`.
 
 ## How it works
 
@@ -122,11 +104,9 @@ The head unit has no CAN interface exposed to Android. Vehicle functions are **n
 
 Seat level **enum**: `2` = Off, `6` = Low, `7` = Med, `8` = High.
 
-The outside temperature is read from the telematics log stream (the `"outTemperature"` value, in °C, that the unit already computes for its own display).
+The service (`package/svc/coldstart.sh`) is a NEMESIS `mode=background` service that stays running, because the head unit often sleeps instead of fully shutting down. It treats these as a car start: a new boot, the screen coming on after at least 20 seconds off, its session marker being cleared, or a long gap from the unit being suspended. It then waits up to two minutes for the voice (VR) service and sends the commands.
 
-With a wheel threshold of 140 °F or more, the wheel goes on as soon as the VR service is up, without waiting for a temperature reading; the service then waits for the temperature only if a seat is set.
-
-The boot service (`package/svc/coldstart.sh`) runs once per start as a NEMESIS `mode=background` service. The settings app (`app/`) is an ordinary-uid Android app that reads and writes the config files through the privileged `nemesis root` channel.
+The settings app (`app/`) is an ordinary-uid Android app that reads and writes the config files through the privileged `nemesis root` channel.
 
 ## Build from source
 
