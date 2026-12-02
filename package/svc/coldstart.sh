@@ -90,6 +90,19 @@ seat_apply() { # $1=name $2=binder code $3=level
     log "$1 seat mode=$SEAT_MODE lvl$3 -> enum$_e (exit $?)"
 }
 
+# Is the car READY (EV ready / ignition on)? Prints 1, 0 or unknown. Reads HEV status flag 44
+# (EV_RDY) through com.hkmc.micom.hev txn 3, the same read HMG-API uses. Reply is
+# "Result: Parcel(<exception> <value> ...)"; anything that doesn't parse as that is "unknown".
+# HEV_RAW keeps the raw reply for the log.
+ev_ready() {
+    HEV_RAW=$(service call com.hkmc.micom.hev 3 i32 44 2>&1); HEV_RAW=$(echo $HEV_RAW)
+    case "$HEV_RAW" in *'Parcel('*) ;; *) echo unknown; return;; esac
+    _w=${HEV_RAW#*Parcel(}
+    set -- $_w
+    [ "$1" = "00000000" ] || { echo unknown; return; }
+    case "$2" in 00000001) echo 1;; 00000000) echo 0;; *) echo unknown;; esac
+}
+
 apply_once() {
     _why=$1
     NOW=$(uptime_seconds)
@@ -104,7 +117,7 @@ apply_once() {
     ENABLED=$(cfg enabled 1); WHEEL=$(cfg wheel 1)
     SEAT_DRV=$(cfg seat_drv 0); SEAT_PASS=$(cfg seat_pass 0); SEAT_MODE=$(cfg seat_mode 0)
     MAX_WAIT=$(cfg max_wait 120); DELAY=$(cfg start_delay 3)
-    RETRIES=${CS_WHEEL_RETRIES:-$(cfg wheel_retries 2)}; RETRY_GAP=$(cfg retry_gap 20)
+    RETRIES=${CS_WHEEL_RETRIES:-$(cfg wheel_retries 2)}; RETRY_GAP=$(cfg retry_gap 10)
     log "START SIGNAL: $_why; display=$DISPLAY_STATE; uptime=$NOW; enabled=$ENABLED wheel=$WHEEL drv=$SEAT_DRV pass=$SEAT_PASS mode=$SEAT_MODE"
     if [ "$ENABLED" != "1" ]; then log "disabled; no action"; write_session_marker; return; fi
 
@@ -116,9 +129,29 @@ apply_once() {
     if [ "$ready" = "1" ]; then log "vr ready after ${i}s"; else log "vr not ready after ${MAX_WAIT}s; trying anyway"; fi
     [ "$DELAY" -gt 0 ] 2>/dev/null && sleep "$DELAY"
 
-    # Send the commands, then re-send after RETRY_GAP seconds, RETRIES more times: right after a
-    # cold boot the car may ignore the first command (service call exits 0 even when ignored).
-    # The binder reply is logged so a refused or failed call is visible.
+    # Wait for the car to be READY (ignition on) before sending: the head unit boots when the car
+    # wakes, often well before Start is pressed, and the car ignores heater commands until then.
+    # If the READY flag can't be read at all, fall back to sending on the timer.
+    READY_WAIT=$(cfg ready_wait 180); SETTLE=$(cfg ready_settle 2)
+    j=0; unk=0; st=unknown; first=1
+    while :; do
+        st=$(ev_ready)
+        [ "$first" = "1" ] && { log "READY read: $st (raw: $HEV_RAW)"; first=0; }
+        [ "$st" = "1" ] && break
+        if [ "$st" = "unknown" ]; then unk=$((unk + 1)); [ "$unk" -ge 3 ] && break; else unk=0; fi
+        [ "$j" -ge "$READY_WAIT" ] && break
+        sleep 2; j=$((j + 2))
+    done
+    case "$st" in
+        1) log "car READY after ${j}s of waiting";;
+        unknown) log "READY flag unreadable (raw: $HEV_RAW); sending on timer";;
+        *) log "not READY after ${READY_WAIT}s; sending anyway";;
+    esac
+    [ "$st" = "1" ] && [ "$SETTLE" -gt 0 ] 2>/dev/null && sleep "$SETTLE"
+
+    # Send the commands, then re-send after RETRY_GAP seconds, RETRIES more times: the car may
+    # still ignore the first command while its modules settle (service call exits 0 even when
+    # ignored). The binder reply is logged so a refused or failed call is visible.
     n=0
     while :; do
         n=$((n + 1))

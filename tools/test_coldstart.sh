@@ -8,7 +8,17 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/state"
 cat > "$T/bin/service" <<'E2'
 #!/bin/sh
-case "$1" in check) echo "Service $2: found" ;; call) shift; echo "$*" >> "$T/sent" ;; esac
+case "$1" in
+  check) echo "Service $2: found" ;;
+  call) shift
+    if [ "$1" = com.hkmc.micom.hev ]; then
+      echo "$*" >> "$T/hevcalls"
+      v=$(head -n 1 "$T/hev"); [ -n "$v" ] || v=1
+      if [ "$(wc -l < "$T/hev")" -gt 1 ]; then tail -n +2 "$T/hev" > "$T/hev.n"; mv "$T/hev.n" "$T/hev"; fi
+      case "$v" in bad) echo "Result: garbage" ;; *) printf "Result: Parcel(00000000 %08d '........')
+" "$v" ;; esac
+    else echo "$*" >> "$T/sent"; fi ;;
+esac
 E2
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
 cat > "$T/bin/dumpsys" <<'E3'
@@ -24,7 +34,8 @@ echo bootA > "$T/bootid"
 sed -e "s#^export PATH=.*#export PATH=$T/bin:/usr/bin:/bin#" -e "s#^STATE=.*#STATE=$T/state#" "$SRC" > "$T/cs.sh"
 pass=0 fail=0
 sc() {  # sc <name> <state k=v,...> <expected sends> [display sequence, space separated]
-    rm -f "$T/sent" "$T/session" "$T"/state/*
+    rm -f "$T/sent" "$T/session" "$T/hevcalls" "$T"/state/*
+    printf '%s\n' ${HEVSEQ:-1} > "$T/hev"
     printf '%s
 ' ${4:-on on on on on on} > "$T/seq"
     [ -n "$MARK" ] && echo "1 bootA" > "$T/session"
@@ -42,6 +53,12 @@ CS_WHEEL_RETRIES=2 sc "retries: sent 3 times"              "wheel=1"            
 '"$W"
 sc "logging off: no run.log"                   ""                                   "$W"; [ ! -e "$T/state/run.log" ] && echo "ok   logging off writes nothing" || { echo "FAIL logging off wrote a log"; fail=$((fail+1)); }
 sc "logging on: run.log written"               "logging=1"                          "$W"; grep -q "wheel on" "$T/state/run.log" 2>/dev/null && echo "ok   logging on writes log" || { echo "FAIL logging on wrote no log"; fail=$((fail+1)); }
+HEVSEQ="0 0 1" sc "waits for READY, then sends once" "wheel=1,wheel_retries=0" "$W"
+HEVSEQ="0" sc "never READY: sends anyway once" "wheel=1,wheel_retries=0,ready_wait=4" "$W"
+HEVSEQ="bad" sc "READY unreadable: sends on timer" "wheel=1,wheel_retries=0" "$W"
+[ "$(wc -l < "$T/hevcalls")" = 3 ] && echo "ok   unreadable stops after 3 polls" || { echo "FAIL unreadable poll count: $(wc -l < "$T/hevcalls")"; fail=$((fail+1)); }
+HEVSEQ="0 0 0 1" sc "READY after waiting: wheel sent after 4th poll" "wheel=1,wheel_retries=0" "$W"
+[ "$(wc -l < "$T/hevcalls")" = 4 ] && echo "ok   polled until READY" || { echo "FAIL poll count: $(wc -l < "$T/hevcalls")"; fail=$((fail+1)); }
 sc "wheel off, no seats: nothing"              "wheel=0"                            ""
 sc "driver low"                                "wheel=0,seat_drv=1"                 "$D6"
 sc "driver med"                                "wheel=0,seat_drv=2"                 "$D7"
