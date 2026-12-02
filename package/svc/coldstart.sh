@@ -97,7 +97,7 @@ seat_apply() { # $1=name $2=binder code $3=level
 ev_ready() {
     HEV_RAW=$(service call com.hkmc.micom.hev 3 i32 44 2>&1); HEV_RAW=$(echo $HEV_RAW)
     case "$HEV_RAW" in *'Parcel('*) ;; *) echo unknown; return;; esac
-    _w=${HEV_RAW#*Parcel(}
+    _w=${HEV_RAW#*'Parcel('}
     set -- $_w
     [ "$1" = "00000000" ] || { echo unknown; return; }
     case "$2" in 00000001) echo 1;; 00000000) echo 0;; *) echo unknown;; esac
