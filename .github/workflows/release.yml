@@ -3,17 +3,22 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - name: Test service script
-        run: sudo apt-get install -y mksh >/dev/null && bash tools/test_coldstart.sh
+        run: sudo apt-get -o Acquire::Retries=5 install -y mksh >/dev/null && bash tools/test_coldstart.sh
       - name: Install Android build tools
         run: |
           export ANDROID_SDK="$HOME/android-sdk"
